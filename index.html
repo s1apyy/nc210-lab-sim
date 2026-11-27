@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>NC-210 · симулятор UCG / F5</title>
+<style>
+  :root {
+    --bg: #0b1220;
+    --panel: #141e30;
+    --line: #2a3b57;
+    --text: #d7e3f4;
+    --muted: #8aa0bd;
+    --accent: #3ecf8e;
+    --warn: #f0b429;
+    --key: #1c2a42;
+    --key-on: #2f6fed;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Segoe UI", Tahoma, sans-serif;
+    background: radial-gradient(1200px 600px at 20% -10%, #1a2b4a, var(--bg));
+    color: var(--text);
+    min-height: 100vh;
+  }
+  .wrap {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 20px;
+    display: grid;
+    gap: 16px;
+  }
+  h1 { margin: 0; font-size: 1.25rem; font-weight: 650; }
+  .sub { color: var(--muted); font-size: .9rem; margin-top: 4px; }
+  .screen {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 10px 40px rgba(0,0,0,.35);
+  }
+  .topbar {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line);
+    background: #101929;
+    font-size: .85rem;
+  }
+  .badge {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #20314d;
+    color: var(--accent);
+  }
+  .pages { display: grid; grid-template-columns: 1fr; min-height: 420px; }
+  .page { display: none; padding: 14px; }
+  .page.active { display: block; }
+  .grid2 { display: grid; grid-template-columns: 1.1fr .9fr; gap: 14px; }
+  @media (max-width: 860px) { .grid2 { grid-template-columns: 1fr; } }
+  .card {
+    background: #0f1828;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px;
+  }
+  .card h3 { margin: 0 0 8px; font-size: .95rem; color: var(--warn); }
+  pre, textarea, input, select, button { font: inherit; }
+  textarea, input {
+    width: 100%;
+    background: #0a1322;
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+  textarea { min-height: 220px; resize: vertical; line-height: 1.35; }
+  .msg {
+    min-height: 28px;
+    margin-top: 10px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: #132033;
+    border: 1px dashed #35507a;
+    color: #b8d0ef;
+  }
+  canvas {
+    width: 100%;
+    height: 360px;
+    background: #071018;
+    border-radius: 8px;
+    border: 1px solid #26405f;
+  }
+  .keys {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 8px;
+    padding: 12px;
+    background: #0d1626;
+    border-top: 1px solid var(--line);
+  }
+  .fkey {
+    background: var(--key);
+    border: 1px solid #314867;
+    color: var(--text);
+    border-radius: 10px;
+    padding: 8px 4px;
+    cursor: pointer;
+    text-align: center;
+  }
+  .fkey small { display: block; color: var(--muted); font-size: .72rem; margin-top: 2px; }
+  .fkey:hover { border-color: #4d74a8; }
+  .fkey.on { background: var(--key-on); border-color: #6ea0ff; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .btn {
+    background: #23406a;
+    border: 1px solid #3d679f;
+    color: white;
+    border-radius: 8px;
+    padding: 8px 12px;
+    cursor: pointer;
+  }
+  .btn.primary { background: #1f7a4d; border-color: #2ea86a; }
+  .btn.warn { background: #7a5a16; border-color: #c89a2c; }
+  .status-list { margin: 0; padding-left: 18px; color: var(--muted); }
+  .status-list li { margin: 4px 0; }
+  .hint { font-size: .82rem; color: var(--muted); margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div>
+    <h1>Симулятор интерфейса NC-210 · вариант UCG + F5</h1>
+    <div class="sub">Не Proteus/SimulIDE: учебный аналог видеостраниц, UCG и клавиши F1–F8. Для официальной сдачи нужен EMUL_NC2XX (Балт-Систем).</div>
+  </div>
+
+  <div class="screen">
+    <div class="topbar">
+      <div>Режим: <span class="badge" id="modeBadge">STEP</span> · Процесс 1</div>
+      <div>Видеостраница: <span class="badge" id="pageBadge">#1</span></div>
+      <div>UCG: <span class="badge" id="ucgBadge">выкл</span></div>
+    </div>
+
+    <div class="pages">
+      <!-- PAGE 1 -->
+      <div class="page active" id="page1">
+        <div class="grid2">
+          <div class="card">
+            <h3>Видеостраница #1 — состояние процесса</h3>
+            <ul class="status-list">
+              <li>Активная УП: <b>KONTUR</b></li>
+              <li>Кадр: <span id="blk">—</span></li>
+              <li>X=<span id="px">0</span> Y=<span id="py">0</span> Z=<span id="pz">50</span></li>
+              <li>F=<span id="pf">—</span> S=<span id="ps">—</span></li>
+            </ul>
+            <div class="hint">F5 открывает графику (#6) и показывает контур по UCG. F1 — эта страница, F2 — графика (штатно), F7 — #7.</div>
+          </div>
+          <div class="card">
+            <h3>Строка команд / MDI</h3>
+            <input id="cmd" placeholder="UCG,2,X-200 X200,Y-200 Y200" value="UCG,2,X-200 X200,Y-200 Y200" />
+            <div class="row">
+              <button class="btn primary" id="btnEnter">ENTER</button>
+              <button class="btn" id="btnLoad">Загрузить УП</button>
+              <button class="btn warn" id="btnClg">CLG</button>
+            </div>
+            <div class="msg" id="msg">Готов. Введите UCG и нажмите ENTER, затем F5.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- PAGE 6 -->
+      <div class="page" id="page6">
+        <div class="card">
+          <h3>Видеостраница #6 — графика контура (UCG)</h3>
+          <canvas id="cv" width="900" height="360"></canvas>
+          <div class="hint">Поле ±200 мм. Рабочая подача — сплошная, G0 — пунктир. F5 удерживает эту страницу.</div>
+        </div>
+      </div>
+
+      <!-- PAGE 7 -->
+      <div class="page" id="page7">
+        <div class="card">
+          <h3>Видеостраница #7 — станочный пульт / меню</h3>
+          <p class="hint">Подписи F1–F8 из «LGCMNU» (учебная имитация PLC).</p>
+          <ul class="status-list" id="menuLabels"></ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="keys" id="keys"></div>
+  </div>
+
+  <div class="card">
+    <h3>Управляющая программа (фрагмент)</h3>
+    <textarea id="prog">N10 (UCG,2,X-200 X200,Y-200 Y200)
+N20 (CLG)
+N30 G17 G90 G40
+N40 G0 X0 Y0 Z50
+N50 S1000 M3
+N60 G0 Z5
+N70 G1 Z-2 F100
+N80 G1 X100 Y100 F200
+N90 G1 X-100 Y100
+N100 G1 X-100 Y-100
+N110 G1 X100 Y-100
+N120 G1 X100 Y100
+N130 G1 X0 Y0
+N140 G0 Z50
+N150 M5
+N160 M30</textarea>
+    <div class="row">
+      <button class="btn primary" id="btnRun">ПУСК (AUTO)</button>
+      <button class="btn" id="btnStep">ПУСК кадр (STEP)</button>
+      <button class="btn" id="btnReset">RESET</button>
+      <select id="modeSel">
+        <option value="STEP">STEP</option>
+        <option value="AUTO">AUTO</option>
+      </select>
+    </div>
+  </div>
+</div>
+
+<script>
+const labels = {
+  F1: "СТР #1",
+  F2: "ГРАФИКА",
+  F3: "—",
+  F4: "—",
+  F5: "КОНТУР",
+  F6: "—",
+  F7: "СТР #7",
+  F8: "—"
+};
+
+const state = {
+  page: 1,
+  ucg: null,
+  path: [],
+  pos: { x: 0, y: 0, z: 50, f: null, s: null },
+  lines: [],
+  idx: -1,
+  running: false,
+  mode: "STEP",
+  msg: ""
+};
+
+const $ = (id) => document.getElementById(id);
+const msgEl = $("msg");
+const cv = $("cv");
+const ctx = cv.getContext("2d");
+
+function setMsg(t) {
+  state.msg = t;
+  msgEl.textContent = t;
+}
+
+function setPage(n) {
+  state.page = n;
+  ["page1", "page6", "page7"].forEach((id, i) => {
+    const pageNo = [1, 6, 7][i];
+    $(id).classList.toggle("active", pageNo === n);
+  });
+  $("pageBadge").textContent = "#" + n;
+  draw();
+}
+
+function parseUCG(str) {
+  // UCG,2,X-200 X200,Y-200 Y200  or without spaces
+  const m = str.replace(/\s+/g, " ").trim().match(/^UCG\s*,\s*(\d)\s*,\s*X\s*([-+]?\d+(?:\.\d+)?)\s*X\s*([-+]?\d+(?:\.\d+)?)\s*,\s*Y\s*([-+]?\d+(?:\.\d+)?)\s*Y\s*([-+]?\d+(?:\.\d+)?)/i);
+  if (!m) return null;
+  let x1 = +m[2], x2 = +m[3], y1 = +m[4], y2 = +m[5];
+  return {
+    n: +m[1],
+    xmin: Math.min(x1, x2),
+    xmax: Math.max(x1, x2),
+    ymin: Math.min(y1, y2),
+    ymax: Math.max(y1, y2)
+  };
+}
+
+function applyCmd(raw) {
+  const s = raw.trim();
+  if (!s) return;
+  if (/^UCG/i.test(s)) {
+    const u = parseUCG(s);
+    if (!u) {
+      setMsg("Ошибка формата UCG. Пример: UCG,2,X-200 X200,Y-200 Y200");
+      return;
+    }
+    state.ucg = u;
+    $("ucgBadge").textContent = `N=${u.n} X[${u.xmin};${u.xmax}] Y[${u.ymin};${u.ymax}]`;
+    setMsg(`UCG принята. Графическое поле активно. Нажмите F5 — контур на видеостранице #6.`);
+    draw();
+    return;
+  }
+  if (/^CLG$/i.test(s)) {
+    state.path = [];
+    setMsg("CLG: графический экран очищен.");
+    draw();
+    return;
+  }
+  if (/^DCG$/i.test(s)) {
+    state.ucg = null;
+    $("ucgBadge").textContent = "выкл";
+    setMsg("DCG: графическое поле отключено.");
+    draw();
+    return;
+  }
+  if (/^UAS\s*=\s*1$/i.test(s)) {
+    setMsg("UAS=1: испытание без приводов (учебная имитация).");
+    return;
+  }
+  setMsg("Команда не распознана в учебном симуляторе: " + s);
+}
+
+function worldToCanvas(x, y) {
+  const u = state.ucg || { xmin: -200, xmax: 200, ymin: -200, ymax: 200 };
+  const pad = 24;
+  const w = cv.width - pad * 2;
+  const h = cv.height - pad * 2;
+  const sx = w / (u.xmax - u.xmin);
+  const sy = h / (u.ymax - u.ymin);
+  const s = Math.min(sx, sy);
+  const ox = pad + (w - s * (u.xmax - u.xmin)) / 2;
+  const oy = pad + (h - s * (u.ymax - u.ymin)) / 2;
+  return {
+    X: ox + (x - u.xmin) * s,
+    Y: oy + (u.ymax - y) * s
+  };
+}
+
+function draw() {
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  const u = state.ucg;
+  // grid
+  ctx.strokeStyle = "#1b3048";
+  ctx.lineWidth = 1;
+  for (let i = -200; i <= 200; i += 50) {
+    const a = worldToCanvas(i, -200);
+    const b = worldToCanvas(i, 200);
+    ctx.beginPath(); ctx.moveTo(a.X, a.Y); ctx.lineTo(b.X, b.Y); ctx.stroke();
+    const c = worldToCanvas(-200, i);
+    const d = worldToCanvas(200, i);
+    ctx.beginPath(); ctx.moveTo(c.X, c.Y); ctx.lineTo(d.X, d.Y); ctx.stroke();
+  }
+  // axes
+  ctx.strokeStyle = "#4f7eb8";
+  let p0 = worldToCanvas(-200, 0), p1 = worldToCanvas(200, 0);
+  ctx.beginPath(); ctx.moveTo(p0.X, p0.Y); ctx.lineTo(p1.X, p1.Y); ctx.stroke();
+  p0 = worldToCanvas(0, -200); p1 = worldToCanvas(0, 200);
+  ctx.beginPath(); ctx.moveTo(p0.X, p0.Y); ctx.lineTo(p1.X, p1.Y); ctx.stroke();
+
+  if (u) {
+    const a = worldToCanvas(u.xmin, u.ymin);
+    const b = worldToCanvas(u.xmax, u.ymax);
+    ctx.strokeStyle = "#3ecf8e";
+    ctx.setLineDash([6, 4]);
+    ctx.strokeRect(a.X, b.Y, b.X - a.X, a.Y - b.Y);
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#3ecf8e";
+    ctx.font = "12px Segoe UI";
+    ctx.fillText(`UCG N=${u.n} поле`, a.X + 6, b.Y + 14);
+  }
+
+  // path
+  for (const seg of state.path) {
+    const A = worldToCanvas(seg.x0, seg.y0);
+    const B = worldToCanvas(seg.x1, seg.y1);
+    ctx.beginPath();
+    ctx.moveTo(A.X, A.Y);
+    ctx.lineTo(B.X, B.Y);
+    ctx.strokeStyle = seg.rapid ? "#f0b429" : "#6ee7ff";
+    ctx.setLineDash(seg.rapid ? [5, 4] : []);
+    ctx.lineWidth = seg.rapid ? 1.5 : 2.2;
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // tool
+  const t = worldToCanvas(state.pos.x, state.pos.y);
+  ctx.fillStyle = "#ff6b6b";
+  ctx.beginPath();
+  ctx.arc(t.X, t.Y, 4, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function updatePosUI() {
+  $("px").textContent = state.pos.x.toFixed(1);
+  $("py").textContent = state.pos.y.toFixed(1);
+  $("pz").textContent = state.pos.z.toFixed(1);
+  $("pf").textContent = state.pos.f ?? "—";
+  $("ps").textContent = state.pos.s ?? "—";
+  $("blk").textContent = state.idx >= 0 && state.lines[state.idx] ? state.lines[state.idx].raw : "—";
+}
+
+function parseProg(text) {
+  return text.split(/\r?\n/).map((raw) => raw.trim()).filter((l) => l && !l.startsWith(";")).map((raw) => {
+    const ucg = raw.match(/\(\s*(UCG[^)]+)\)/i);
+    const clg = /\(\s*CLG\s*\)/i.test(raw);
+    const g = raw.match(/\bG0*(\d+)\b/i);
+    const x = raw.match(/\bX([-+]?\d+(?:\.\d+)?)/i);
+    const y = raw.match(/\bY([-+]?\d+(?:\.\d+)?)/i);
+    const z = raw.match(/\bZ([-+]?\d+(?:\.\d+)?)/i);
+    const f = raw.match(/\bF([-+]?\d+(?:\.\d+)?)/i);
+    const s = raw.match(/\bS([-+]?\d+(?:\.\d+)?)/i);
+    return {
+      raw,
+      ucg: ucg ? ucg[1] : null,
+      clg,
+      g: g ? +g[1] : null,
+      x: x ? +x[1] : null,
+      y: y ? +y[1] : null,
+      z: z ? +z[1] : null,
+      f: f ? +f[1] : null,
+      s: s ? +s[1] : null,
+      m30: /\bM30\b/i.test(raw)
+    };
+  });
+}
+
+function outOfBounds(x, y) {
+  if (!state.ucg) return false;
+  const { xmin, xmax, ymin, ymax } = state.ucg;
+  return x < xmin || x > xmax || y < ymin || y > ymax;
+}
+
+function execOne() {
+  if (state.idx + 1 >= state.lines.length) {
+    setMsg("Конец программы (M30 / конец файла).");
+    state.running = false;
+    return false;
+  }
+  state.idx += 1;
+  const L = state.lines[state.idx];
+  if (L.ucg) applyCmd(L.ucg);
+  if (L.clg) {
+    state.path = [];
+    setMsg("CLG выполнена.");
+  }
+  if (L.s != null) state.pos.s = L.s;
+  if (L.f != null) state.pos.f = L.f;
+
+  const nx = L.x != null ? L.x : state.pos.x;
+  const ny = L.y != null ? L.y : state.pos.y;
+  const nz = L.z != null ? L.z : state.pos.z;
+  const moved = (L.x != null || L.y != null);
+  if (moved) {
+    if (outOfBounds(nx, ny)) setMsg("ВНЕ ГРАНИЦ");
+    const rapid = L.g === 0;
+    state.path.push({ x0: state.pos.x, y0: state.pos.y, x1: nx, y1: ny, rapid });
+  }
+  state.pos.x = nx; state.pos.y = ny; state.pos.z = nz;
+  updatePosUI();
+  draw();
+  if (L.m30) {
+    setMsg("M30: конец программы.");
+    state.running = false;
+    return false;
+  }
+  return true;
+}
+
+async function runAuto() {
+  state.running = true;
+  state.mode = "AUTO";
+  $("modeBadge").textContent = "AUTO";
+  while (state.running) {
+    const ok = execOne();
+    if (!ok) break;
+    await new Promise((r) => setTimeout(r, 180));
+  }
+}
+
+function onFkey(name) {
+  document.querySelectorAll(".fkey").forEach((el) => el.classList.toggle("on", el.dataset.k === name));
+  if (name === "F1") {
+    setPage(1);
+    setMsg("F1: видеостраница #1.");
+  } else if (name === "F2") {
+    setPage(6);
+    setMsg("F2: страница графики #6 (штатно).");
+  } else if (name === "F5") {
+    // PLC: F5 -> page 6 + message
+    setPage(6);
+    setMsg("F5 (PLC): КОНТУР НА ВИДЕОСТР. #6");
+    draw();
+  } else if (name === "F7") {
+    setPage(7);
+    setMsg("F7: видеостраница #7 (меню станка).");
+  } else {
+    setMsg(name + ": свободно назначаемая (не используется в варианте).");
+  }
+}
+
+function buildKeys() {
+  const box = $("keys");
+  box.innerHTML = "";
+  Object.keys(labels).forEach((k) => {
+    const b = document.createElement("button");
+    b.className = "fkey";
+    b.dataset.k = k;
+    b.innerHTML = `${k}<small>${labels[k]}</small>`;
+    b.onclick = () => onFkey(k);
+    box.appendChild(b);
+  });
+  $("menuLabels").innerHTML = Object.entries(labels).map(([k, v]) => `<li>${k}: <b>${v}</b></li>`).join("");
+}
+
+$("btnEnter").onclick = () => applyCmd($("cmd").value);
+$("btnClg").onclick = () => applyCmd("CLG");
+$("btnLoad").onclick = () => {
+  state.lines = parseProg($("prog").value);
+  state.idx = -1;
+  state.path = [];
+  setMsg(`УП загружена: ${state.lines.length} кадров. Режим ${state.mode}.`);
+  updatePosUI();
+  draw();
+};
+$("btnStep").onclick = () => {
+  state.mode = "STEP";
+  $("modeBadge").textContent = "STEP";
+  if (!state.lines.length) $("btnLoad").click();
+  execOne();
+};
+$("btnRun").onclick = () => {
+  if (!state.lines.length) $("btnLoad").click();
+  runAuto();
+};
+$("btnReset").onclick = () => {
+  state.running = false;
+  state.idx = -1;
+  state.path = [];
+  state.pos = { x: 0, y: 0, z: 50, f: null, s: null };
+  setMsg("RESET.");
+  updatePosUI();
+  draw();
+};
+$("modeSel").onchange = (e) => {
+  state.mode = e.target.value;
+  $("modeBadge").textContent = state.mode;
+};
+$("cmd").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") applyCmd($("cmd").value);
+});
+
+buildKeys();
+$("btnLoad").click();
+applyCmd($("cmd").value);
+setPage(1);
+draw();
+</script>
+</body>
+</html>
